@@ -106,6 +106,27 @@ ImageMagick. The numbers are the left, top, right and bottom edge of the picture
   slide itself.
 - Add `mirror` to either one if the film lay with the wrong side down.
 
+### Advanced options
+
+XSane shows these in its "Advanced options" window. For normal scanning, leave them as they are.
+The names in brackets are for `scanimage`.
+
+| Setting | What it does on this scanner |
+|---|---|
+| Geometry (`-l`, `-t`, `-x`, `-y`) | The scan area, the same as the frame in the preview. |
+| Use custom gamma table (`--custom-gamma`) | Replaces the driver's brightness curve with your own. |
+| Brightness, Contrast (`--brightness`, `--contrast`) | Only change 8 bit scans. |
+| Lamp off time (`--lamp-off-time`) | Minutes until the scanner switches its lamp off, 0 for never. This timer was not tested. The lamp also goes off when the scanning program is closed. |
+| Lamp off during scan (`--lamp-off-scan`) | Scans without light, so the picture is practically black. |
+| Calibration file (`--calibration-file`) | Where the light measurements are saved. Every scan goes back to the standard file, so there is no point in changing it. |
+| Calibration cache expiration time (`--expiration-time`) | Minutes until a saved measurement is too old: 0 measures before every scan, -1 never expires. Only for the flatbed, film measurements never expire. |
+| Clear calibration (`--clear-calibration`) | Deletes the saved measurements. The next scan measures again. |
+| Force calibration (`--force-calibration`) | Ignores the saved measurements until the program is closed, and does not save the new ones. |
+| Ignore internal offsets (`--ignore-internal-offsets`) | Does nothing on this scanner. |
+
+Film measurements are used again for every scan with the same resolution, colour mode, left edge
+and width. Before important film scans, use "Clear calibration".
+
 ### Colour profile for the flatbed (optional)
 
 Without a profile, strong colours come out about 20% weaker than they should. This command
@@ -127,7 +148,7 @@ package `colord` and may differ on your system. The profiles do not suit film.
 | It was listed before a system update, but not after it | `make clean`, `make`, `sudo make install` |
 | The scanner no longer answers | Switch it off, wait 10 seconds, switch it on. |
 | Film scans are black, fail or look striped | Check that the unit is connected and the slot is free. |
-| Brightness or colours are suddenly wrong | Delete `~/.sane/umax-astra-4700.cal`. The next scan measures again. |
+| Brightness or colours are suddenly wrong | Use "Clear calibration", or delete `~/.sane/umax-astra-4700.cal`. The next scan measures again. |
 
 To see what the driver is doing: `SANE_DEBUG_ASTRA4700=5 scanimage -L`
 
