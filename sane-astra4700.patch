@@ -1,0 +1,1217 @@
+diff --git a/backend/genesys.conf.in b/backend/genesys.conf.in
+index 448f5f2..a97b314 100644
+--- a/backend/genesys.conf.in
++++ b/backend/genesys.conf.in
+@@ -8,6 +8,9 @@
+ # UMAX Astra 4500 and Avision iVina 1600
+ #usb 0x0638 0x0a10
+ 
++# UMAX Astra 4700
++usb 0x0638 0x0a20
++
+ # Hewlett Packard ScanJet 2400c
+ usb 0x03f0 0x0a01
+ 
+diff --git a/backend/genesys/enums.cpp b/backend/genesys/enums.cpp
+index 3af1032..c765112 100644
+--- a/backend/genesys/enums.cpp
++++ b/backend/genesys/enums.cpp
+@@ -135,6 +135,7 @@ std::ostream& operator<<(std::ostream& out, ModelId id)
+         case ModelId::SYSCAN_DOCKETPORT_665: out << "SYSCAN_DOCKETPORT_665"; break;
+         case ModelId::SYSCAN_DOCKETPORT_685: out << "SYSCAN_DOCKETPORT_685"; break;
+         case ModelId::UMAX_ASTRA_4500: out << "UMAX_ASTRA_4500"; break;
++        case ModelId::UMAX_ASTRA_4700: out << "UMAX_ASTRA_4700"; break;
+         case ModelId::VISIONEER_7100: out << "VISIONEER_7100"; break;
+         case ModelId::VISIONEER_ROADWARRIOR: out << "VISIONEER_ROADWARRIOR"; break;
+         case ModelId::VISIONEER_STROBE_XP100_REVISION3:
+@@ -184,6 +185,7 @@ std::ostream& operator<<(std::ostream& out, SensorId id)
+         case SensorId::CCD_ST12: out << "CCD_ST12"; break;
+         case SensorId::CCD_ST24: out << "CCD_ST24"; break;
+         case SensorId::CCD_UMAX: out << "CCD_UMAX"; break;
++        case SensorId::CCD_UMAX_ASTRA_4700: out << "CCD_UMAX_ASTRA_4700"; break;
+         case SensorId::CCD_XP300: out << "CCD_XP300"; break;
+         case SensorId::CIS_CANON_LIDE_35: out << "CIS_CANON_LIDE_35"; break;
+         case SensorId::CIS_CANON_LIDE_60: out << "CIS_CANON_LIDE_60"; break;
+@@ -285,6 +287,7 @@ std::ostream& operator<<(std::ostream& out, GpioId id)
+         case GpioId::ST12: out << "ST12"; break;
+         case GpioId::ST24: out << "ST24"; break;
+         case GpioId::UMAX: out << "UMAX"; break;
++        case GpioId::UMAX_ASTRA_4700: out << "UMAX_ASTRA_4700"; break;
+         case GpioId::XP200: out << "XP200"; break;
+         case GpioId::XP300: out << "XP300"; break;
+         default: out << static_cast<unsigned>(id); break;
+@@ -331,6 +334,7 @@ std::ostream& operator<<(std::ostream& out, MotorId id)
+         case MotorId::ROADWARRIOR: out << "ROADWARRIOR"; break;
+         case MotorId::ST24: out << "ST24"; break;
+         case MotorId::UMAX: out << "UMAX"; break;
++        case MotorId::UMAX_ASTRA_4700: out << "UMAX_ASTRA_4700"; break;
+         case MotorId::XP200: out << "XP200"; break;
+         case MotorId::XP300: out << "XP300"; break;
+         default: out << static_cast<unsigned>(id); break;
+diff --git a/backend/genesys/enums.h b/backend/genesys/enums.h
+index 897ee1a..1bd7360 100644
+--- a/backend/genesys/enums.h
++++ b/backend/genesys/enums.h
+@@ -196,6 +196,7 @@ enum class ModelId : unsigned
+     SYSCAN_DOCKETPORT_665,
+     SYSCAN_DOCKETPORT_685,
+     UMAX_ASTRA_4500,
++    UMAX_ASTRA_4700,
+     VISIONEER_7100,
+     VISIONEER_ROADWARRIOR,
+     VISIONEER_STROBE_XP100_REVISION3,
+@@ -255,6 +256,7 @@ enum class SensorId : unsigned
+     CCD_ST12,         // SONY ILX548: 5340 Pixel  ???
+     CCD_ST24,         // SONY ILX569: 10680 Pixel ???
+     CCD_UMAX,
++    CCD_UMAX_ASTRA_4700,
+     CCD_XP300,
+     CIS_CANON_LIDE_35,
+     CIS_CANON_LIDE_60,
+@@ -378,6 +380,7 @@ enum class GpioId : unsigned
+     ST12,
+     ST24,
+     UMAX,
++    UMAX_ASTRA_4700,
+     XP200,
+     XP300,
+ };
+@@ -422,6 +425,7 @@ enum class MotorId : unsigned
+     ROADWARRIOR,
+     ST24,
+     UMAX,
++    UMAX_ASTRA_4700,
+     XP200,
+     XP300,
+ };
+diff --git a/backend/genesys/genesys.cpp b/backend/genesys/genesys.cpp
+index 26a12cf..ecc659e 100644
+--- a/backend/genesys/genesys.cpp
++++ b/backend/genesys/genesys.cpp
+@@ -40,6 +40,7 @@
+ #include "genesys.h"
+ #include "gl124_registers.h"
+ #include "gl128_registers.h"
++#include "gl646.h"
+ #include "gl841_registers.h"
+ #include "gl842_registers.h"
+ #include "gl843_registers.h"
+@@ -909,6 +910,11 @@ void scanner_move_to_ta(Genesys_Device& dev)
+ {
+     DBG_HELPER(dbg);
+ 
++    if (dev.model->model_id == ModelId::UMAX_ASTRA_4700) {
++        gl646::astra_4700_move_to_ta(dev);
++        return;
++    }
++
+     unsigned feed = static_cast<unsigned>((dev.model->y_offset_sensor_to_ta * dev.motor.base_ydpi) /
+                                            MM_PER_INCH);
+     scanner_move(dev, dev.model->default_method, feed, Direction::FORWARD);
+@@ -2350,7 +2356,9 @@ static void genesys_shading_calibration_impl(Genesys_Device* dev, const Genesys_
+     } else {
+         sanei_genesys_set_lamp_power(dev, sensor, local_reg, true);
+     }
+-    sanei_genesys_set_motor_power(local_reg, true);
++    // Astra 4700 starts moving at the start of a scan whenever the motor is powered
++    sanei_genesys_set_motor_power(local_reg,
++                                  !(is_dark && dev->model->model_id == ModelId::UMAX_ASTRA_4700));
+ 
+     dev->interface->write_registers(local_reg);
+ 
+@@ -3258,6 +3266,11 @@ static void genesys_send_shading_coefficient(Genesys_Device* dev, const Genesys_
+         return;
+     }
+ 
++    if (dev->model->model_id == ModelId::UMAX_ASTRA_4700) {
++        // depends on the scanned area, so it is sent when setting up the scan
++        return;
++    }
++
+     std::uint32_t pixels_per_line;
+   int o;
+   unsigned int length;		/**> number of shading calibration data words */
+@@ -3932,6 +3945,8 @@ static void genesys_warmup_lamp(Genesys_Device* dev)
+     std::vector<std::uint8_t> first_line(total_size);
+     std::vector<std::uint8_t> second_line(total_size);
+ 
++    std::vector<double> averages;
++
+     do {
+         first_line = second_line;
+ 
+@@ -3977,7 +3992,18 @@ static void genesys_warmup_lamp(Genesys_Device* dev)
+             second_average);
+ 
+         float average_difference = std::fabs(first_average - second_average) / second_average;
+-        if (second_average > 0 && average_difference < 0.005)
++        if (dev->model->model_id == ModelId::UMAX_ASTRA_4700) {
++            // The brightness of the cold lamp changes irregularly, so two similar values may be
++            // a coincidence. On the other hand, the warm lamp flickers by about 1%.
++            constexpr std::size_t COUNT = 6;
++            averages.push_back(second_average);
++            if (averages.size() >= COUNT) {
++                auto range = std::minmax_element(averages.end() - COUNT, averages.end());
++                if (*range.second - *range.first < 0.025 * second_average) {
++                    break;
++                }
++            }
++        } else if (second_average > 0 && average_difference < 0.005)
+         {
+             dbg.vlog(DBG_info, "difference: %f, exiting", average_difference);
+             break;
+@@ -4110,8 +4136,10 @@ static void genesys_start_scan(Genesys_Device* dev, bool lamp_off)
+         dev->cmd_set->move_back_home(dev, true);
+     }
+ 
+-    if (dev->settings.scan_method == ScanMethod::TRANSPARENCY ||
+-        dev->settings.scan_method == ScanMethod::TRANSPARENCY_INFRARED)
++    // Astra 4700 scans film directly from the home position, so that the start is exact
++    if ((dev->settings.scan_method == ScanMethod::TRANSPARENCY ||
++         dev->settings.scan_method == ScanMethod::TRANSPARENCY_INFRARED) &&
++        dev->model->model_id != ModelId::UMAX_ASTRA_4700)
+     {
+         scanner_move_to_ta(*dev);
+     }
+@@ -5632,10 +5660,13 @@ sane_close_impl(SANE_Handle handle)
+     // LAMP OFF : same register across all the ASICs */
+     dev->interface->write_register(0x03, 0x00);
+ 
+-    catch_all_exceptions(__func__, [&](){ dev->interface->get_usb_device().clear_halt(); });
++    // Astra 4700 may drop off the bus when it is reset
++    if (dev->model->model_id != ModelId::UMAX_ASTRA_4700) {
++        catch_all_exceptions(__func__, [&](){ dev->interface->get_usb_device().clear_halt(); });
+ 
+-    // we need this to avoid these ASIC getting stuck in bulk writes
+-    catch_all_exceptions(__func__, [&](){ dev->interface->get_usb_device().reset(); });
++        // we need this to avoid these ASIC getting stuck in bulk writes
++        catch_all_exceptions(__func__, [&](){ dev->interface->get_usb_device().reset(); });
++    }
+ 
+     // not freeing dev because it's in the dev list
+     catch_all_exceptions(__func__, [&](){ dev->interface->get_usb_device().close(); });
+diff --git a/backend/genesys/gl646.cpp b/backend/genesys/gl646.cpp
+index ac6c617..1bd2fca 100644
+--- a/backend/genesys/gl646.cpp
++++ b/backend/genesys/gl646.cpp
+@@ -31,6 +31,9 @@
+ #include "gl646_registers.h"
+ #include "test_settings.h"
+ 
++#include <array>
++#include <cmath>
++#include <numeric>
+ #include <vector>
+ 
+ namespace genesys {
+@@ -432,6 +435,507 @@ static int get_cksel(SensorId sensor_id, int required, unsigned channels)
+   return 1;
+ }
+ 
++/*
++ * UMAX Astra 4700
++ *
++ * This scanner is set up the same way as in its Windows driver, which differs from the other
++ * GL646 scanners here:
++ *  - all registers are written for each scan, starting from the same default values
++ *  - shading data covers only the scanned area (SHDAREA), at the scan resolution
++ *  - the head is never returned home automatically after a scan
++ */
++namespace {
++
++constexpr unsigned ASTRA_4700_HOME_PERIOD = 1600;
++constexpr unsigned ASTRA_4700_HOME_ACCEL_STEPS = 128;
++// Full steps, a bit more than the whole bed.
++constexpr unsigned ASTRA_4700_HOME_MAX_STEPS = 16000;
++constexpr unsigned ASTRA_4700_FAST_PERIOD = 420;
++constexpr unsigned ASTRA_4700_FAST_ACCEL_STEPS = 255;
++// Half steps. Shorter moves are done at the scanning speed.
++constexpr unsigned ASTRA_4700_MIN_FAST_FEED = 1000;
++// Position of the first pixel after the dummy and clamp pixels.
++constexpr unsigned ASTRA_4700_FIRST_PIXEL = 10;
++
++bool is_astra_4700(const Genesys_Device& dev)
++{
++    return dev.model->model_id == ModelId::UMAX_ASTRA_4700;
++}
++
++void astra_4700_set_default_regs(Genesys_Register_Set& regs)
++{
++    static const GenesysRegisterSettingSet defaults = {
++        { 0x01, 0x22 }, { 0x02, 0x38 }, { 0x03, 0x17 }, { 0x04, 0x03 }, { 0x05, 0x48 },
++        { 0x06, 0x10 }, { 0x07, 0x00 }, { 0x08, 0x0d }, { 0x09, 0x0f }, { 0x0a, 0x11 },
++        { 0x0b, 0x13 },
++        { 0x10, 0x00 }, { 0x11, 0x00 }, { 0x12, 0x00 }, { 0x13, 0x00 }, { 0x14, 0x00 },
++        { 0x15, 0x00 }, { 0x16, 0x33 }, { 0x17, 0x05 }, { 0x18, 0x30 }, { 0x19, 0x2a },
++        { 0x1a, 0x6a }, { 0x1b, 0x8a }, { 0x1c, 0x00 }, { 0x1d, 0x02 }, { 0x1e, 0x10 },
++        { 0x1f, 0x10 }, { 0x20, 0x01 }, { 0x21, 0x20 }, { 0x22, 0x08 }, { 0x23, 0x08 },
++        { 0x24, 0x20 }, { 0x25, 0x00 }, { 0x26, 0x1b }, { 0x27, 0x58 }, { 0x28, 0x01 },
++        { 0x29, 0xff },
++        { 0x2c, 0x02 }, { 0x2d, 0x58 }, { 0x2e, 0x88 }, { 0x2f, 0x78 }, { 0x30, 0x00 },
++        { 0x31, 0x10 }, { 0x32, 0x15 }, { 0x33, 0x0e }, { 0x34, 0x40 }, { 0x35, 0x00 },
++        { 0x36, 0x2a }, { 0x37, 0x30 }, { 0x38, 0x2a }, { 0x39, 0xf8 },
++        { 0x3d, 0x00 }, { 0x3e, 0x00 }, { 0x3f, 0x00 },
++        { 0x52, 0x13 }, { 0x53, 0x17 }, { 0x54, 0x03 }, { 0x55, 0x07 }, { 0x56, 0x0b },
++        { 0x57, 0x0f }, { 0x58, 0x23 }, { 0x59, 0x00 }, { 0x5a, 0xc1 }, { 0x5b, 0x00 },
++        { 0x5c, 0x00 }, { 0x5d, 0x00 }, { 0x5e, 0x00 },
++        { 0x60, 0x00 }, { 0x61, 0x00 }, { 0x62, 0x00 }, { 0x63, 0x00 }, { 0x64, 0x00 },
++        { 0x65, 0x3f }, { 0x66, 0x21 }, { 0x67, 0x00 }, { 0x68, 0xa1 }, { 0x69, 0x00 },
++        { 0x6a, 0x70 }, { 0x6b, 0x80 }, { 0x6c, 0x00 }, { 0x6d, 0x1f },
++    };
++    for (const auto& reg : defaults) {
++        regs.set8(reg.address, reg.value);
++    }
++}
++
++// full_step_period is the time per 1/1200 inch once the head is at full speed
++std::vector<std::uint16_t> astra_4700_slope_table(unsigned full_step_period, StepType step_type,
++                                                  unsigned steps, bool constant_if_slow)
++{
++    unsigned divisor = 1 << static_cast<unsigned>(step_type);
++
++    if (constant_if_slow && full_step_period >= 2000) {
++        // slow enough to start without acceleration
++        return std::vector<std::uint16_t>(steps, full_step_period / divisor);
++    }
++
++    unsigned initial_steps = full_step_period > 1400 ? 4 : 8;
++    double initial_speed = full_step_period > 1400 ? 0.25 : 0.125;
++
++    std::vector<std::uint16_t> table;
++    table.reserve(steps);
++    for (unsigned i = 0; i < steps; ++i) {
++        double t = i < initial_steps ? 0.0 : static_cast<double>(i - initial_steps + 1) /
++                                             (steps - initial_steps);
++        double speed = (1.0 - initial_speed) * std::pow(t, 5.0 / 7.0) + initial_speed;
++        table.push_back(static_cast<std::uint16_t>(
++                std::min(full_step_period / speed / divisor, 65535.0)));
++    }
++    return table;
++}
++
++unsigned table_sum(const std::vector<std::uint16_t>& table)
++{
++    return std::accumulate(table.begin(), table.end(), 0u);
++}
++
++// The white strip used for calibration is neither neutral nor lit in the same way as the glass.
++// This returns how much brighter than the strip each color has to be so that an 18% gray card
++// comes out as 18% gray everywhere. The values were measured on one scanner.
++double astra_4700_flatbed_correction(double position_mm, unsigned channel)
++{
++    struct Point {
++        double mm;      // from the first pixel of the sensor
++        std::array<double, 3> factors;
++    };
++    static const std::array<Point, 9> points = {{
++        {  13.6, {{ 1.098, 1.040, 0.932 }} },
++        {  23.3, {{ 1.084, 1.034, 0.932 }} },
++        {  30.1, {{ 1.104, 1.053, 0.966 }} },
++        {  38.5, {{ 1.104, 1.059, 0.990 }} },
++        {  55.5, {{ 1.098, 1.053, 0.996 }} },
++        {  80.9, {{ 1.091, 1.047, 1.003 }} },
++        { 131.7, {{ 1.132, 1.084, 1.042 }} },
++        { 182.5, {{ 1.154, 1.111, 1.070 }} },
++        { 207.9, {{ 1.176, 1.132, 1.085 }} },
++    }};
++
++    if (position_mm <= points.front().mm) {
++        return points.front().factors[channel];
++    }
++    for (std::size_t i = 1; i < points.size(); ++i) {
++        if (position_mm < points[i].mm) {
++            const auto& a = points[i - 1];
++            const auto& b = points[i];
++            double t = (position_mm - a.mm) / (b.mm - a.mm);
++            return a.factors[channel] + t * (b.factors[channel] - a.factors[channel]);
++        }
++    }
++    return points.back().factors[channel];
++}
++
++// The shading data is made of (dark level, gain) pairs of words for each color of each pixel.
++void astra_4700_send_shading(Genesys_Device* dev, const ScanSession& session)
++{
++    DBG_HELPER(dbg);
++
++    constexpr unsigned UNITY_GAIN = 0x2000;
++    constexpr unsigned WHITE_TARGET = 0xfa00;
++
++    unsigned first_pixel = session.pixel_startx * session.params.xres / session.full_resolution;
++    unsigned calib_pixels = dev->white_average_data.size() / 3;
++
++    std::vector<std::uint8_t> data;
++    data.reserve(session.output_pixels * 12);
++
++    for (unsigned x = 0; x < session.output_pixels; ++x) {
++        for (unsigned c = 0; c < 3; ++c) {
++            unsigned channel = c;
++            if (session.params.channels == 1) {
++                // the same values for all colors as only one of them is scanned
++                channel = session.params.color_filter == ColorFilter::RED ? 0 :
++                          session.params.color_filter == ColorFilter::BLUE ? 2 : 1;
++            }
++
++            unsigned dark = 0;
++            unsigned gain = UNITY_GAIN;
++            if (first_pixel + x < calib_pixels) {
++                std::size_t i = (first_pixel + x) * 3 + channel;
++                dark = dev->dark_average_data[i];
++                unsigned white = dev->white_average_data[i];
++                if (white > dark) {
++                    double target = WHITE_TARGET;
++                    if (session.params.scan_method == ScanMethod::FLATBED) {
++                        // Stray light: 1.5% to 3% of the light reaches the sensor even from black
++                        // areas, less if the page is mostly dark. Removing more than 1% would
++                        // turn the darkest tones of photos into plain black.
++                        dark += (white - dark) / 100;
++
++                        double mm = (first_pixel + x) * MM_PER_INCH / session.params.xres;
++                        target *= astra_4700_flatbed_correction(mm, channel);
++                    } else {
++                        // The light over the film is brighter than in the calibration slot, by
++                        // 3% to 7% depending on the size of the opening. Leave room for it.
++                        target = 0xe000;
++                    }
++                    gain = static_cast<unsigned>(
++                            std::min(UNITY_GAIN * target / (white - dark), 65535.0));
++                }
++            }
++            data.push_back(dark & 0xff);
++            data.push_back(dark >> 8);
++            data.push_back(gain & 0xff);
++            data.push_back(gain >> 8);
++        }
++    }
++
++    dev->interface->write_buffer(0x3c, 0x0000, data.data(), data.size());
++}
++
++void astra_4700_init_regs_for_scan_session(Genesys_Device* dev, const Genesys_Sensor& sensor,
++                                           Genesys_Register_Set* regs, const ScanSession& session)
++{
++    DBG_HELPER(dbg);
++
++    const auto& params = session.params;
++
++    bool use_shading = !has_flag(params.flags, ScanFlag::DISABLE_SHADING) &&
++            !dev->white_average_data.empty() &&
++            dev->white_average_data.size() == dev->dark_average_data.size();
++    bool use_gamma = !has_flag(params.flags, ScanFlag::DISABLE_GAMMA) && params.depth == 8;
++    bool use_xpa = has_flag(params.flags, ScanFlag::USE_XPA);
++
++    unsigned period = sensor.exposure_lperiod;
++    unsigned full_step_period = period * params.yres / 1200;
++
++    unsigned accel_steps = params.yres <= 300 ? 0x80 : 0x40;
++    constexpr unsigned backtrack_steps = 0x20;
++
++    auto scan_table = astra_4700_slope_table(full_step_period, StepType::HALF, accel_steps,
++                                             params.yres >= 300);
++    auto fast_table = astra_4700_slope_table(ASTRA_4700_FAST_PERIOD, StepType::HALF,
++                                             ASTRA_4700_FAST_ACCEL_STEPS, false);
++
++    astra_4700_set_default_regs(*regs);
++    scanner_setup_sensor(*dev, sensor, *regs);
++
++    regs->set8(0x01, REG_0x01_SHDAREA | (use_shading ? REG_0x01_DVDSET : 0));
++
++    bool fast_feed = params.starty >= ASTRA_4700_MIN_FAST_FEED;
++    regs->set8(0x02, REG_0x02_MTRPWR | REG_0x02_HALFSTEP | (fast_feed ? REG_0x02_FASTFED : 0));
++    regs->state.is_motor_on = true;
++
++    regs->set8(0x03, REG_0x03_AVEENB | REG_0x03_LAMPPWR | REG_0x03_LAMPTIM |
++                     (use_xpa ? REG_0x03_XPASEL : 0));
++    regs->state.is_lamp_on = true;
++    regs->state.is_xpa_on = use_xpa;
++
++    std::uint8_t filter = 0;
++    if (params.channels == 1) {
++        filter = params.color_filter == ColorFilter::RED ? 0x04 :
++                 params.color_filter == ColorFilter::BLUE ? 0x0c : 0x08;
++    }
++    regs->set8(0x04, 0x13 | filter | (params.depth == 16 ? REG_0x04_BITSET : 0));
++
++    regs->set8(0x05, use_gamma ? REG_0x05_GMMENB : 0);
++    sanei_genesys_set_dpihw(*regs, sensor.full_resolution);
++
++    regs->set8(0x21, accel_steps);
++    regs->set8(0x22, backtrack_steps);
++    regs->set8(0x23, backtrack_steps);
++    regs->set8(0x24, accel_steps);
++
++    // The calibration code reads one line more than it asks for.
++    regs->set24(REG_LINCNT, session.output_line_count + 1);
++
++    regs->set16(REG_DPISET, sensor.register_dpiset);
++    regs->set16(REG_STRPIXEL, ASTRA_4700_FIRST_PIXEL + session.pixel_startx);
++    regs->set16(REG_ENDPIXEL, ASTRA_4700_FIRST_PIXEL + session.pixel_endx);
++    regs->set8(REG_DUMMY, sensor.dummy_pixel);
++    regs->set24(REG_MAXWD, session.output_line_bytes + 2);
++    regs->set16(REG_LPERIOD, period);
++
++    unsigned accel_distance = accel_steps;
++    if (fast_feed) {
++        accel_distance += regs->get8(REG_SCANFED) + 2 * ASTRA_4700_FAST_ACCEL_STEPS;
++    }
++    unsigned feed = params.starty > accel_distance ? params.starty - accel_distance : 1;
++    regs->set24(REG_FEEDL, feed);
++
++    unsigned accel_time = table_sum(scan_table);
++    unsigned z1 = (accel_time + backtrack_steps * scan_table.back()) % period;
++    unsigned z2 = (accel_time + (fast_feed ? regs->get8(REG_SCANFED) : feed) *
++                                static_cast<std::uint64_t>(scan_table.back())) % period;
++    regs->set16(REG_Z1MOD, z1 & 0xffff);
++    regs->set16(REG_Z2MOD, z2 & 0xffff);
++
++    // less motor power is needed when moving slowly
++    regs->set8(0x65, full_step_period < 1500 ? 0 : 2);
++    regs->set8(0x66, sensor.full_resolution == 600 ? 0x01 : 0x00);
++    regs->set8(0x6a, 0x40);
++    regs->set8(0x6b, ASTRA_4700_FAST_ACCEL_STEPS);
++    regs->set8(0x6c, ((z1 >> 16) & 0x07) << 3 | ((z2 >> 16) & 0x07));
++
++    gl646_set_fe(dev, sensor, AFE_SET, session.output_resolution);
++
++    setup_image_pipeline(*dev, session);
++    dev->read_active = true;
++    dev->session = session;
++    dev->total_bytes_read = 0;
++    dev->total_bytes_to_read = static_cast<std::size_t>(session.output_line_bytes_requested) *
++                               params.lines;
++
++    // The memory layout depends on the hardware resolution, so everything has to be sent again.
++    scanner_send_slope_table(dev, sensor, 1, fast_table);
++    scanner_send_slope_table(dev, sensor, 0, scan_table);
++    if (use_gamma) {
++        dev->cmd_set->send_gamma_table(dev, sensor);
++    }
++    if (use_shading) {
++        astra_4700_send_shading(dev, session);
++    }
++}
++
++void astra_4700_move_back_home(Genesys_Device* dev)
++{
++    DBG_HELPER(dbg);
++
++    // The motor counts full steps here, while the head position is in half steps.
++    unsigned max_steps = ASTRA_4700_HOME_MAX_STEPS;
++    if (dev->is_head_pos_known(ScanHeadId::PRIMARY)) {
++        max_steps = std::min(dev->head_pos(ScanHeadId::PRIMARY) / 2 + 1200, max_steps);
++    }
++
++    const auto& sensor = sanei_genesys_find_sensor_any(dev);
++    auto table = astra_4700_slope_table(ASTRA_4700_HOME_PERIOD, StepType::FULL,
++                                        ASTRA_4700_HOME_ACCEL_STEPS, false);
++    auto& regs = dev->reg;
++
++    astra_4700_set_default_regs(regs);
++    regs.set8(0x02, REG_0x02_AGOHOME | REG_0x02_MTRPWR | REG_0x02_MTRREV);
++    if (dev->settings.scan_method == ScanMethod::TRANSPARENCY) {
++        // keep the lamp of the transparency unit warm
++        regs.set8(0x03, regs.get8(0x03) | REG_0x03_XPASEL);
++    }
++    regs.set8(0x18, 0x10);
++    regs.set8(0x21, table.size());
++    regs.set16(REG_LPERIOD, ASTRA_4700_HOME_PERIOD);
++    regs.set24(REG_FEEDL, max_steps - 2 * table.size());
++    regs.set8(0x66, 0x00);
++    regs.set8(0x6d, 0x54);
++
++    dev->interface->sleep_ms(50);
++    scanner_send_slope_table(dev, sensor, 0, table);
++    dev->interface->sleep_ms(10);
++    dev->interface->write_registers(regs);
++    dev->interface->write_register(0x0f, 0x01);
++
++    if (is_testing_mode()) {
++        dev->interface->test_checkpoint("move_back_home");
++        dev->set_head_pos_zero(ScanHeadId::PRIMARY);
++        return;
++    }
++
++    auto power_off = [&]()
++    {
++        dev->interface->write_register(0x0f, 0x00);
++        dev->interface->write_register(0x02, regs.get8(0x02) & ~REG_0x02_MTRPWR);
++    };
++
++    try {
++        dev->interface->sleep_ms(50);
++        for (unsigned i = 0; i < 1500; ++i) {
++            auto status = scanner_read_status(*dev);
++            if (!status.is_motor_enabled) {
++                if (status.is_at_home) {
++                    dev->set_head_pos_zero(ScanHeadId::PRIMARY);
++                    return;
++                }
++                break;
++            }
++            dev->interface->sleep_ms(20);
++        }
++    } catch (...) {
++        catch_all_exceptions(__func__, power_off);
++        dev->set_head_pos_unknown(ScanHeadId::PRIMARY | ScanHeadId::SECONDARY);
++        throw;
++    }
++
++    catch_all_exceptions(__func__, power_off);
++    dev->set_head_pos_unknown(ScanHeadId::PRIMARY | ScanHeadId::SECONDARY);
++    throw SaneException(SANE_STATUS_IO_ERROR, "the scan head did not reach the home position");
++}
++
++/*
++ * Sets the gain and then the offset of each color from the white strip below the home position.
++ * The motor stays off.
++ */
++void astra_4700_calibrate_frontend(Genesys_Device* dev)
++{
++    DBG_HELPER(dbg);
++
++    constexpr unsigned LINES = 4;
++    constexpr unsigned MAX_GAIN = 6;
++    constexpr unsigned WHITE_TARGET = 58880;
++    constexpr unsigned BLACK_TARGET = 512;
++    constexpr unsigned OFFSET_LOW = 0x00;
++    constexpr unsigned OFFSET_HIGH = 0xa0;
++
++    unsigned resolution = dev->settings.xres;
++    const auto& sensor = sanei_genesys_find_sensor(dev, resolution, 3, dev->settings.scan_method);
++
++    ScanSession session;
++    session.params.xres = resolution;
++    session.params.yres = resolution;
++    session.params.startx = 0;
++    session.params.starty = 0;
++    session.params.pixels = dev->model->x_size_calib_mm * resolution / MM_PER_INCH;
++    session.params.lines = LINES;
++    session.params.depth = 16;
++    session.params.channels = 3;
++    session.params.scan_method = dev->settings.scan_method;
++    session.params.scan_mode = ScanColorMode::COLOR_SINGLE_PASS;
++    session.params.color_filter = ColorFilter::GREEN;
++    session.params.contrast_adjustment = 0;
++    session.params.brightness_adjustment = 0;
++    session.params.flags = ScanFlag::DISABLE_SHADING |
++                           ScanFlag::DISABLE_GAMMA |
++                           ScanFlag::IGNORE_COLOR_OFFSET |
++                           ScanFlag::IGNORE_STAGGER_OFFSET;
++    if (dev->settings.scan_method == ScanMethod::TRANSPARENCY) {
++        session.params.flags |= ScanFlag::USE_XPA;
++    }
++    compute_session(dev, session, sensor);
++
++    unsigned pixels = session.params.pixels;
++    unsigned black_pixels = std::max(sensor.black_pixels * resolution / 1200, 1u);
++    unsigned block = std::max(pixels / 100, 1u);
++
++    std::array<unsigned, 3> black = {{}}, white = {{}};
++    std::vector<std::uint8_t> bytes;
++
++    auto measure = [&]()
++    {
++        dev->cmd_set->init_regs_for_scan_session(dev, sensor, &dev->reg, session);
++        simple_scan(dev, sensor, session, false, bytes, "offset_calibration");
++        if (is_testing_mode()) {
++            return;
++        }
++
++        auto average = [&](unsigned start, unsigned count, unsigned channel)
++        {
++            std::uint64_t sum = 0;
++            for (unsigned y = 0; y < LINES; ++y) {
++                for (unsigned x = start; x < start + count; ++x) {
++                    std::size_t i = ((y * pixels + x) * 3 + channel) * 2;
++                    sum += bytes[i] | (bytes[i + 1] << 8);
++                }
++            }
++            return static_cast<unsigned>(sum / (LINES * count));
++        };
++
++        for (unsigned c = 0; c < 3; ++c) {
++            black[c] = average(0, black_pixels, c);
++            white[c] = 0;
++            for (unsigned x = 0; x + block <= pixels; x += block) {
++                white[c] = std::max(white[c], average(x, block, c));
++            }
++            DBG(DBG_info, "%s: channel %d gain %d offset %d: black %d white %d\n", __func__, c,
++                dev->frontend.get_gain(c), dev->frontend.get_offset(c), black[c], white[c]);
++        }
++    };
++
++    auto set_offsets = [&](unsigned offset)
++    {
++        for (unsigned c = 0; c < 3; ++c) {
++            dev->frontend.set_offset(c, offset);
++        }
++    };
++
++    // The amplification is 0.5 + 0.25 * gain.
++    constexpr unsigned INITIAL_GAIN = 1;
++    for (unsigned c = 0; c < 3; ++c) {
++        dev->frontend.set_gain(c, INITIAL_GAIN);
++    }
++    set_offsets(OFFSET_HIGH);
++    measure();
++    if (is_testing_mode()) {
++        return;
++    }
++
++    for (unsigned c = 0; c < 3; ++c) {
++        if (white[c] < black[c] + 1000) {
++            throw SaneException(SANE_STATUS_IO_ERROR,
++                                "no light during calibration: black %d white %d",
++                                black[c], white[c]);
++        }
++        double amplification = (0.5 + 0.25 * INITIAL_GAIN) * WHITE_TARGET / (white[c] - black[c]);
++        int gain = static_cast<int>((amplification - 0.5) / 0.25);
++        dev->frontend.set_gain(c, std::max(0, std::min<int>(gain, MAX_GAIN)));
++    }
++
++    measure();
++    auto black_high = black;
++    set_offsets(OFFSET_LOW);
++    measure();
++    auto black_low = black;
++
++    // A higher offset makes the image darker.
++    for (unsigned c = 0; c < 3; ++c) {
++        if (black_low[c] < black_high[c] + 1000) {
++            throw SaneException(SANE_STATUS_IO_ERROR,
++                                "the offset has no effect: black %d and %d",
++                                black_low[c], black_high[c]);
++        }
++        double levels_per_step = static_cast<double>(black_low[c] - black_high[c]) /
++                                 (OFFSET_HIGH - OFFSET_LOW);
++        int offset = OFFSET_LOW;
++        if (black_low[c] > BLACK_TARGET) {
++            offset += static_cast<int>((black_low[c] - BLACK_TARGET) / levels_per_step);
++        }
++        dev->frontend.set_offset(c, std::min(offset, 0xfe));
++    }
++
++    // Black must not be cut off, otherwise the shading correction would be wrong.
++    for (unsigned i = 0; i < 8; ++i) {
++        measure();
++        bool cut_off = false;
++        for (unsigned c = 0; c < 3; ++c) {
++            if (black[c] < BLACK_TARGET / 4) {
++                dev->frontend.set_offset(c, std::max<int>(dev->frontend.get_offset(c) - 8, 0));
++                cut_off = true;
++            }
++        }
++        if (!cut_off) {
++            break;
++        }
++    }
++}
++
++} // namespace
++
+ void CommandSetGl646::init_regs_for_scan_session(Genesys_Device* dev, const Genesys_Sensor& sensor,
+                                                  Genesys_Register_Set* regs,
+                                                  const ScanSession& session) const
+@@ -439,6 +943,11 @@ void CommandSetGl646::init_regs_for_scan_session(Genesys_Device* dev, const Gene
+     DBG_HELPER(dbg);
+     session.assert_computed();
+ 
++    if (is_astra_4700(*dev)) {
++        astra_4700_init_regs_for_scan_session(dev, sensor, regs, session);
++        return;
++    }
++
+     debug_dump(DBG_info, sensor);
+ 
+     std::uint32_t move = session.params.starty;
+@@ -1569,7 +2078,8 @@ void CommandSetGl646::begin_scan(Genesys_Device* dev, const Genesys_Sensor& sens
+     local_reg.init_reg(0x03, reg->get8(0x03));
+     local_reg.init_reg(0x01, reg->get8(0x01) | REG_0x01_SCAN);
+ 
+-    if (start_motor) {
++    // The Windows driver of Astra 4700 always writes zero here, also when the motor is used.
++    if (start_motor && !is_astra_4700(*dev)) {
+         local_reg.init_reg(0x0f, 0x01);
+     } else {
+         local_reg.init_reg(0x0f, 0x00); // do not start motor yet
+@@ -1674,6 +2184,11 @@ void CommandSetGl646::move_back_home(Genesys_Device* dev, bool wait_until_home)
+         throw SaneException(SANE_STATUS_DEVICE_BUSY, "motor is still on: device busy");
+     }
+ 
++    if (is_astra_4700(*dev)) {
++        astra_4700_move_back_home(dev);
++        return;
++    }
++
+     // setup for a backward scan of 65535 steps, with no actual data reading
+     auto resolution = sanei_genesys_get_lowest_dpi(dev);
+ 
+@@ -1772,6 +2287,62 @@ void CommandSetGl646::move_back_home(Genesys_Device* dev, bool wait_until_home)
+   DBG(DBG_info, "%s: scanhead is still moving\n", __func__);
+ }
+ 
++/*
++ * Moves the head below the calibration slot of the transparency unit. Does nothing when it is
++ * already there. The head does not need to be placed exactly as the slot is 16 mm long.
++ */
++void astra_4700_move_to_ta(Genesys_Device& dev)
++{
++    DBG_HELPER(dbg);
++
++    unsigned target = static_cast<unsigned>(dev.model->y_offset_sensor_to_ta *
++                                            dev.motor.base_ydpi / MM_PER_INCH);
++    if (dev.is_head_pos_known(ScanHeadId::PRIMARY) &&
++        dev.head_pos(ScanHeadId::PRIMARY) >= target)
++    {
++        return;
++    }
++
++    dev.cmd_set->move_back_home(&dev, true);
++
++    const auto& sensor = sanei_genesys_find_sensor(&dev, 300, 1, ScanMethod::TRANSPARENCY);
++
++    ScanSession session;
++    session.params.xres = 300;
++    session.params.yres = 300;
++    session.params.startx = 0;
++    session.params.starty = target;
++    session.params.pixels = 600;
++    session.params.lines = 2;
++    session.params.depth = 8;
++    session.params.channels = 1;
++    session.params.scan_method = ScanMethod::TRANSPARENCY;
++    session.params.scan_mode = ScanColorMode::GRAY;
++    session.params.color_filter = ColorFilter::GREEN;
++    session.params.contrast_adjustment = 0;
++    session.params.brightness_adjustment = 0;
++    session.params.flags = ScanFlag::DISABLE_SHADING |
++                           ScanFlag::DISABLE_GAMMA |
++                           ScanFlag::USE_XPA;
++    compute_session(&dev, session, sensor);
++
++    dev.cmd_set->init_regs_for_scan_session(&dev, sensor, &dev.reg, session);
++    dev.interface->write_registers(dev.reg);
++    dev.cmd_set->begin_scan(&dev, sensor, &dev.reg, true);
++
++    if (is_testing_mode()) {
++        dev.interface->test_checkpoint("move_to_ta");
++        end_scan_impl(&dev, &dev.reg, true, false);
++        return;
++    }
++
++    // The data is not needed. It only shows that the head has arrived.
++    std::vector<std::uint8_t> data(session.output_line_bytes * (session.output_line_count + 1));
++    wait_until_buffer_non_empty(&dev);
++    sanei_genesys_read_data_from_scanner(&dev, data.data(), data.size());
++    end_scan_impl(&dev, &dev.reg, true, false);
++}
++
+ /**
+  * init registers for shading calibration
+  * we assume that scanner's head is on an area suiting shading calibration.
+@@ -1789,6 +2360,11 @@ void CommandSetGl646::init_regs_for_shading(Genesys_Device* dev, const Genesys_S
+     unsigned cksel = get_cksel(dev->model->sensor_id, dev->settings.xres, channels);
+ 
+     unsigned resolution = sensor.get_optical_resolution() / cksel;
++    unsigned yres = resolution;
++    if (is_astra_4700(*dev)) {
++        resolution = dev->settings.xres;
++        yres = std::max(300u, std::min(resolution, 600u));
++    }
+     // FIXME: we select wrong calibration sensor
+     const auto& calib_sensor = sanei_genesys_find_sensor(dev, dev->settings.xres, channels,
+                                                          dev->settings.scan_method);
+@@ -1796,11 +2372,11 @@ void CommandSetGl646::init_regs_for_shading(Genesys_Device* dev, const Genesys_S
+     auto pixels = dev->model->x_size_calib_mm * resolution / MM_PER_INCH;
+ 
+     unsigned calib_lines =
+-            static_cast<unsigned>(dev->model->y_size_calib_mm * resolution / MM_PER_INCH);
++            static_cast<unsigned>(dev->model->y_size_calib_mm * yres / MM_PER_INCH);
+ 
+     ScanSession session;
+     session.params.xres = resolution;
+-    session.params.yres = resolution;
++    session.params.yres = yres;
+     session.params.startx = 0;
+     session.params.starty = 0;
+     session.params.pixels = pixels;
+@@ -1835,7 +2411,7 @@ bool CommandSetGl646::needs_home_before_init_regs_for_scan(Genesys_Device* dev)
+ {
+     return dev->is_head_pos_known(ScanHeadId::PRIMARY) &&
+             dev->head_pos(ScanHeadId::PRIMARY) &&
+-            dev->settings.scan_method == ScanMethod::FLATBED;
++            (dev->settings.scan_method == ScanMethod::FLATBED || is_astra_4700(*dev));
+ }
+ 
+ /**
+@@ -2179,6 +2755,11 @@ void CommandSetGl646::offset_calibration(Genesys_Device* dev, const Genesys_Sens
+   int topavg, bottomavg;
+   int top, bottom, black_pixels;
+ 
++    if (is_astra_4700(*dev)) {
++        astra_4700_calibrate_frontend(dev);
++        return;
++    }
++
+     if (dev->model->adc_id == AdcId::AD_XP200) {
+         ad_fe_offset_calibration(dev, sensor);
+         return;
+@@ -2322,6 +2903,11 @@ void CommandSetGl646::coarse_gain_calibration(Genesys_Device* dev, const Genesys
+     (void) sensor;
+     (void) regs;
+ 
++    if (is_astra_4700(*dev)) {
++        // already done together with the offset calibration
++        return;
++    }
++
+   float average[3];
+   char title[32];
+ 
+@@ -2477,7 +3063,11 @@ void CommandSetGl646::init_regs_for_warmup(Genesys_Device* dev, const Genesys_Se
+     session.params.channels = 1;
+     session.params.scan_method = dev->settings.scan_method;
+     session.params.scan_mode = ScanColorMode::GRAY;
+-    session.params.color_filter =  ColorFilter::RED;
++    // The red light of a cold Astra 4700 lamp is almost as bright as that of a warm one.
++    // Green is overexposed with the transparency unit before the gain has been set.
++    session.params.color_filter = !is_astra_4700(*dev) ? ColorFilter::RED :
++            dev->settings.scan_method == ScanMethod::TRANSPARENCY ? ColorFilter::BLUE
++                                                                  : ColorFilter::GREEN;
+     session.params.contrast_adjustment = 0;
+     session.params.brightness_adjustment = 0;
+     session.params.flags = ScanFlag::DISABLE_SHADING |
+@@ -2527,6 +3117,30 @@ void CommandSetGl646::init(Genesys_Device* dev) const
+ 
+   const auto& sensor = sanei_genesys_find_sensor_any(dev);
+ 
++    if (is_astra_4700(*dev)) {
++        if (!dev->already_initialized) {
++            dev->dark_average_data.clear();
++            dev->white_average_data.clear();
++            dev->settings.color_filter = ColorFilter::GREEN;
++
++            gl646_init_regs(dev);
++            astra_4700_set_default_regs(dev->reg);
++            dev->initial_regs = dev->reg;
++        }
++
++        if (status.is_replugged) {
++            dev->interface->write_0x8c(0x10, 0x84);
++            dev->interface->write_registers(dev->reg);
++        }
++
++        gl646_set_fe(dev, sensor, AFE_INIT, 0);
++        // an interrupted scan may have left the head anywhere
++        dev->set_head_pos_unknown(ScanHeadId::PRIMARY | ScanHeadId::SECONDARY);
++        move_back_home(dev, true);
++        dev->already_initialized = true;
++        return;
++    }
++
+   /* if scanning session hasn't been initialized, set it up */
+   if (!dev->already_initialized)
+     {
+@@ -2740,6 +3354,11 @@ void CommandSetGl646::update_hardware_sensors(Genesys_Scanner* session) const
+   Genesys_Device *dev = session->dev;
+     std::uint8_t value;
+ 
++    if (is_astra_4700(*dev)) {
++        // the buttons are not supported yet
++        return;
++    }
++
+     // do what is needed to get a new set of events, but try to not loose any of them.
+     gl646_gpio_read(dev->interface->get_usb_device(), &value);
+     DBG(DBG_io, "%s: GPIO=0x%02x\n", __func__, value);
+@@ -2929,7 +3548,9 @@ ScanSession CommandSetGl646::calculate_scan_session(const Genesys_Device* dev,
+     // compute distance to move
+     float move = 0;
+     if (!dev->model->is_sheetfed) {
+-        move = dev->model->y_offset;
++        // Both offsets are measured from the home position
++        move = settings.scan_method == ScanMethod::FLATBED ? dev->model->y_offset
++                                                           : dev->model->y_offset_ta;
+         // add tl_y to base movement
+     }
+     move += settings.tl_y;
+diff --git a/backend/genesys/gl646.h b/backend/genesys/gl646.h
+index 5bbcfb2..82bb9a9 100644
+--- a/backend/genesys/gl646.h
++++ b/backend/genesys/gl646.h
+@@ -99,6 +99,8 @@ public:
+     void asic_boot(Genesys_Device* dev, bool cold) const override;
+ };
+ 
++void astra_4700_move_to_ta(Genesys_Device& dev);
++
+ } // namespace gl646
+ } // namespace genesys
+ 
+diff --git a/backend/genesys/low.cpp b/backend/genesys/low.cpp
+index 2fd8964..875c414 100644
+--- a/backend/genesys/low.cpp
++++ b/backend/genesys/low.cpp
+@@ -605,6 +605,10 @@ void sanei_genesys_set_lamp_power(Genesys_Device* dev, const Genesys_Sensor& sen
+         if (dev->model->model_id == ModelId::CANON_5600F) {
+             regs_set_exposure(dev->model->asic_type, regs, sanei_genesys_fixup_exposure({0, 0, 0}));
+         }
++        if (dev->model->model_id == ModelId::UMAX_ASTRA_4700) {
++            // the lamp of the transparency unit has its own bit
++            regs.find_reg(0x03).value &= ~0x20;
++        }
+     }
+     regs.state.is_lamp_on = set;
+ }
+@@ -881,6 +885,11 @@ unsigned session_adjust_output_pixels(unsigned output_pixels,
+             }
+         }
+ 
++        if (dev.model->model_id == ModelId::UMAX_ASTRA_4700) {
++            // the scanner memory consists of words, so each line needs an even number of bytes
++            output_pixels = align_multiple_floor(output_pixels, 2);
++        }
++
+         // corner case for true lineart for sensor with several segments or when xres is doubled
+         // to match yres */
+         if (output_xresolution >= 1200 && (
+@@ -1270,7 +1279,12 @@ ImagePipelineStack build_image_pipeline(const Genesys_Device& dev, const ScanSes
+     }
+ 
+     if (session.num_staggered_lines > 0 && dev.model->asic_type != AsicType::GL128) {
+-        pipeline.push_node<ImagePipelineNodePixelShiftLines>(session.stagger_y.shifts());
++        // the shifts are for equal resolutions in both directions
++        auto shifts = session.stagger_y.shifts();
++        for (auto& shift : shifts) {
++            shift = shift * session.params.yres / session.params.xres;
++        }
++        pipeline.push_node<ImagePipelineNodePixelShiftLines>(shifts);
+ 
+         if (log_image_data) {
+             pipeline.push_node<ImagePipelineNodeDebug>(debug_prefix + "_8_after_y_unstagger.tiff");
+diff --git a/backend/genesys/scanner_interface_usb.cpp b/backend/genesys/scanner_interface_usb.cpp
+index e1fcbf7..1e09303 100644
+--- a/backend/genesys/scanner_interface_usb.cpp
++++ b/backend/genesys/scanner_interface_usb.cpp
+@@ -140,7 +140,10 @@ void ScannerInterfaceUsb::write_registers(const Genesys_Register_Set& regs)
+ 
+         DBG(DBG_io, "%s (elems= %zu, size = %zu)\n", __func__, regs.size(), buffer.size());
+ 
+-        if (dev_->model->asic_type == AsicType::GL646) {
++        // The Windows driver of Astra 4700 uses only control transfers for registers
++        if (dev_->model->asic_type == AsicType::GL646 &&
++            dev_->model->model_id != ModelId::UMAX_ASTRA_4700)
++        {
+             outdata[0] = BULK_OUT;
+             outdata[1] = BULK_REGISTER;
+             outdata[2] = 0x00;
+@@ -240,6 +243,10 @@ void ScannerInterfaceUsb::bulk_read_data(std::uint8_t addr, std::uint8_t* data,
+         is_addr_used = 0;
+         has_header_before_each_chunk = 1;
+     }
++    if (dev_->model->model_id == ModelId::UMAX_ASTRA_4700) {
++        // same as in the Windows driver
++        has_header_before_each_chunk = 1;
++    }
+ 
+     if (is_addr_used) {
+         DBG(DBG_io, "%s: requesting %zu bytes from 0x%02x addr\n", __func__, size, addr);
+diff --git a/backend/genesys/tables_gpo.cpp b/backend/genesys/tables_gpo.cpp
+index 228cbcc..bce88e3 100644
+--- a/backend/genesys/tables_gpo.cpp
++++ b/backend/genesys/tables_gpo.cpp
+@@ -41,6 +41,17 @@ void genesys_init_gpo_tables()
+     s_gpo->push_back(gpo);
+ 
+ 
++    gpo = Genesys_Gpo();
++    gpo.id = GpioId::UMAX_ASTRA_4700;
++    gpo.regs = {
++        { 0x66, 0x21 },
++        { 0x67, 0x00 },
++        { 0x68, 0xa1 },
++        { 0x69, 0x00 },
++    };
++    s_gpo->push_back(gpo);
++
++
+     gpo = Genesys_Gpo();
+     gpo.id = GpioId::ST12;
+     gpo.regs = {
+diff --git a/backend/genesys/tables_model.cpp b/backend/genesys/tables_model.cpp
+index 686cfb5..477c59b 100644
+--- a/backend/genesys/tables_model.cpp
++++ b/backend/genesys/tables_model.cpp
+@@ -124,6 +124,69 @@ void genesys_init_usb_device_tables()
+     s_usb_devices->emplace_back(0x0638, 0x0a10, model);
+ 
+ 
++    model = Genesys_Model();
++    model.name = "umax-astra-4700";
++    model.vendor = "UMAX";
++    model.model = "Astra 4700";
++    model.model_id = ModelId::UMAX_ASTRA_4700;
++    model.asic_type = AsicType::GL646;
++
++    model.resolutions = {
++        {
++            { ScanMethod::FLATBED, ScanMethod::TRANSPARENCY },
++            { 1200, 600, 300, 150, 100 },
++            { 2400, 1200, 600, 300, 150, 100 }
++        }
++    };
++    model.bpp_gray_values = { 8, 16 };
++    model.bpp_color_values = { 8, 16 };
++
++    model.x_offset = 10.6;
++    model.y_offset = 10.8;
++    model.x_size = 216.0;
++    model.y_size = 297.0;
++
++    // UMAX TPU 4500. The film plate has a calibration slot at 62-78 mm from home. The area
++    // covers the film openings of all three plates (strips and slides, 6x9, 4x5 inch) and is as
++    // wide as the slot.
++    model.x_offset_ta = 48.2;
++    model.y_offset_ta = 88.0;
++    model.x_size_ta = 101.6;
++    model.y_size_ta = 131.0;
++    model.y_offset_sensor_to_ta = 67.0;
++    model.y_size_calib_ta_mm = 3.0;
++
++    model.y_offset_calib_white = 0.0;
++    model.y_size_calib_mm = 3.0;
++    model.x_offset_calib_black = 0.0;
++    // 10736 pixels at 1200 dpi, a multiple of 8 pixels at that resolution
++    model.x_size_calib_mm = 227.26;
++
++    model.post_scan = 0.0;
++    model.eject_feed = 0.0;
++
++    model.ld_shift_r = 0;
++    model.ld_shift_g = 48;
++    model.ld_shift_b = 96;
++
++    model.line_mode_color_order = ColorOrder::RGB;
++
++    model.is_cis = false;
++    model.is_sheetfed = false;
++    model.sensor_id = SensorId::CCD_UMAX_ASTRA_4700;
++    model.adc_id = AdcId::WOLFSON_UMAX;
++    model.gpio_id = GpioId::UMAX_ASTRA_4700;
++    model.motor_id = MotorId::UMAX_ASTRA_4700;
++    model.flags = ModelFlag::WARMUP |
++                  ModelFlag::DARK_CALIBRATION |
++                  ModelFlag::MUST_WAIT |
++                  ModelFlag::CUSTOM_GAMMA;
++    model.buttons = GENESYS_HAS_NO_BUTTONS;
++    model.search_lines = 200;
++
++    s_usb_devices->emplace_back(0x0638, 0x0a20, model);
++
++
+     model = Genesys_Model();
+     model.name = "canon-lide-50";
+     model.vendor = "Canon";
+diff --git a/backend/genesys/tables_motor.cpp b/backend/genesys/tables_motor.cpp
+index eb453ab..b96f507 100644
+--- a/backend/genesys/tables_motor.cpp
++++ b/backend/genesys/tables_motor.cpp
+@@ -40,6 +40,15 @@ void genesys_init_motor_tables()
+     s_motors->push_back(std::move(motor));
+ 
+ 
++    // The slope tables are computed in gl646.cpp. The motor always runs in half steps when
++    // scanning, so distances are counted in 1/2400 inch.
++    motor = Genesys_Motor();
++    motor.id = MotorId::UMAX_ASTRA_4700;
++    motor.base_ydpi = 2400;
++    motor.profiles.push_back({MotorSlope::create_from_steps(6400, 1600, 128), StepType::HALF, 0});
++    s_motors->push_back(std::move(motor));
++
++
+     motor = Genesys_Motor();
+     motor.id = MotorId::MD_5345; // MD5345/6228/6471
+     motor.base_ydpi = 2400;
+diff --git a/backend/genesys/tables_sensor.cpp b/backend/genesys/tables_sensor.cpp
+index 488c1b8..2f8ac86 100644
+--- a/backend/genesys/tables_sensor.cpp
++++ b/backend/genesys/tables_sensor.cpp
+@@ -75,6 +75,78 @@ void genesys_init_sensor_tables()
+     }
+ 
+ 
++    sensor = Genesys_Sensor();
++    sensor.sensor_id = SensorId::CCD_UMAX_ASTRA_4700; // gl646
++    sensor.black_pixels = 48;
++    sensor.fau_gain_white_ref = 230;
++    sensor.gain_white_ref = 230;
++    sensor.gamma = { 2.2f, 2.2f, 2.2f };
++    {
++        struct CustomSensorSettings
++        {
++            ValueFilterAny<unsigned> resolutions;
++            std::vector<unsigned> channels;
++            unsigned full_resolution;
++            int dummy_pixel;
++            int exposure_lperiod;
++            std::uint16_t exposure;
++            StaggerConfig stagger_y;
++            GenesysRegisterSettingSet extra_custom_regs;
++        };
++
++        GenesysRegisterSettingSet regs_600_dpi = {
++            { 0x08, 0x01 }, { 0x09, 0x03 }, { 0x0a, 0x05 }, { 0x0b, 0x07 },
++            { 0x16, 0x33 }, { 0x17, 0x05 }, { 0x18, 0x2c }, { 0x19, 0x2a },
++            { 0x1a, 0x00 }, { 0x1b, 0x00 }, { 0x1c, 0x00 }, { 0x1d, 0x02 },
++            { 0x52, 0x0f }, { 0x53, 0x13 }, { 0x54, 0x17 }, { 0x55, 0x03 },
++            { 0x56, 0x07 }, { 0x57, 0x0b }, { 0x58, 0x83 }, { 0x59, 0x00 }, { 0x5a, 0xc1 },
++            { 0x5b, 0x00 }, { 0x5c, 0x00 }, { 0x5d, 0x00 }, { 0x5e, 0x00 },
++        };
++        GenesysRegisterSettingSet regs_1200_dpi = {
++            { 0x08, 0x0b }, { 0x09, 0x0d }, { 0x0a, 0x0f }, { 0x0b, 0x11 },
++            { 0x16, 0x33 }, { 0x17, 0x45 }, { 0x18, 0x3c }, { 0x19, 0x2a },
++            { 0x1a, 0x00 }, { 0x1b, 0x00 }, { 0x1c, 0x00 }, { 0x1d, 0x02 },
++            { 0x52, 0x03 }, { 0x53, 0x07 }, { 0x54, 0x0b }, { 0x55, 0x0f },
++            { 0x56, 0x13 }, { 0x57, 0x17 }, { 0x58, 0x2c }, { 0x59, 0x00 }, { 0x5a, 0xc1 },
++            { 0x5b, 0x00 }, { 0x5c, 0x00 }, { 0x5d, 0x00 }, { 0x5e, 0x00 },
++        };
++
++        // When the line period is longer than needed, the exposure value delays the start of the
++        // exposure, so that light is collected for 11000 pixel times in all cases from 300 dpi
++        // up. This makes the color calibration data valid for gray scans too.
++        CustomSensorSettings custom_settings[] = {
++            { { 100, 150 }, { 1, 3 }, 600, 0x20, 5500, 0, StaggerConfig{}, {} },
++            { { 300 }, { 1, 3 }, 600, 0x20, 11000, 0, StaggerConfig{}, {} },
++            { { 600 }, { 1 }, 600, 0x20, 11000, 0, StaggerConfig{}, {} },
++            { { 600 }, { 3 }, 600, 0x20, 22000, 11000, StaggerConfig{}, { { 0x17, 0x45 } } },
++            { { 1200 }, { 1 }, 1200, 0x40, 22000, 11000, StaggerConfig{0, 4}, {} },
++            { { 1200 }, { 3 }, 1200, 0x40, 44000, 33000, StaggerConfig{0, 4}, {} },
++        };
++
++        for (const CustomSensorSettings& setting : custom_settings) {
++            for (unsigned resolution : setting.resolutions.values()) {
++                sensor.resolutions = { resolution };
++                sensor.register_dpiset = resolution;
++                sensor.channels = setting.channels;
++                sensor.full_resolution = setting.full_resolution;
++                sensor.dummy_pixel = setting.dummy_pixel;
++                sensor.exposure_lperiod = setting.exposure_lperiod;
++                sensor.exposure = { setting.exposure, setting.exposure, setting.exposure };
++                sensor.stagger_y = setting.stagger_y;
++                sensor.custom_regs = setting.full_resolution == 600 ? regs_600_dpi
++                                                                    : regs_1200_dpi;
++                for (const auto& reg : setting.extra_custom_regs) {
++                    sensor.custom_regs.set_value(reg.address, reg.value);
++                }
++                for (auto method : { ScanMethod::FLATBED, ScanMethod::TRANSPARENCY }) {
++                    sensor.method = method;
++                    s_sensors->push_back(sensor);
++                }
++            }
++        }
++    }
++
++
+     sensor = Genesys_Sensor();
+     sensor.sensor_id = SensorId::CCD_ST12; // gl646
+     sensor.full_resolution = 600;
