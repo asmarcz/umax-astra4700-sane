@@ -85,7 +85,7 @@ index 897ee1a..1bd7360 100644
      XP300,
  };
 diff --git a/backend/genesys/genesys.cpp b/backend/genesys/genesys.cpp
-index 26a12cf..ecc659e 100644
+index 26a12cf..b8bfbf3 100644
 --- a/backend/genesys/genesys.cpp
 +++ b/backend/genesys/genesys.cpp
 @@ -40,6 +40,7 @@
@@ -190,6 +190,19 @@ index 26a12cf..ecc659e 100644
  
      // not freeing dev because it's in the dev list
      catch_all_exceptions(__func__, [&](){ dev->interface->get_usb_device().close(); });
+@@ -6164,6 +6195,12 @@ static void set_option_value(Genesys_Scanner* s, int option, void *val, SANE_Int
+         case OPT_CLEAR_CALIBRATION: {
+             dev->calibration_cache.clear();
+ 
++            // the file name is otherwise only set in sane_start(), which would then load the
++            // old file again
++            if (dev->calib_file.empty()) {
++                dev->calib_file = calibration_filename(dev);
++            }
++
+             // remove file
+             unlink(dev->calib_file.c_str());
+             // signals that sensors will have to be read again
 diff --git a/backend/genesys/gl646.cpp b/backend/genesys/gl646.cpp
 index ac6c617..1bd2fca 100644
 --- a/backend/genesys/gl646.cpp
