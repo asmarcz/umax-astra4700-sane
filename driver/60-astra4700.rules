@@ -1,0 +1,1 @@
+ATTRS{idVendor}=="0638", ATTRS{idProduct}=="0a20", TAG+="uaccess", ENV{MTP_NO_PROBE}="1"
