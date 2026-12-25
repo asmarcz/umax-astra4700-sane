@@ -1,0 +1,26 @@
+--- a/backend/Makefile.am
++++ b/backend/Makefile.am
+@@ -800,10 +800,10 @@
+     genesys/value_filter.h \
+     genesys/utilities.h
+ 
+-libgenesys_la_CPPFLAGS = $(AM_CPPFLAGS) -DBACKEND_NAME=genesys
++libgenesys_la_CPPFLAGS = $(AM_CPPFLAGS) -DBACKEND_NAME=astra4700
+ 
+ nodist_libsane_genesys_la_SOURCES = genesys-s.cpp
+-libsane_genesys_la_CPPFLAGS = $(AM_CPPFLAGS) -DBACKEND_NAME=genesys
++libsane_genesys_la_CPPFLAGS = $(AM_CPPFLAGS) -DBACKEND_NAME=astra4700
+ libsane_genesys_la_LDFLAGS = $(DIST_SANELIBS_LDFLAGS)
+ libsane_genesys_la_LIBADD = $(COMMON_LIBS) libgenesys.la \
+     ../sanei/sanei_init_debug.lo \
+--- a/backend/genesys/genesys.h
++++ b/backend/genesys/genesys.h
+@@ -46,7 +46,7 @@
+ #define DISABLE(OPTION) s->opt[OPTION].cap |=  SANE_CAP_INACTIVE
+ #define IS_ACTIVE(OPTION) (((s->opt[OPTION].cap) & SANE_CAP_INACTIVE) == 0)
+ 
+-#define GENESYS_CONFIG_FILE "genesys.conf"
++#define GENESYS_CONFIG_FILE "astra4700.conf"
+ 
+ #ifndef SANE_I18N
+ #define SANE_I18N(text) text
