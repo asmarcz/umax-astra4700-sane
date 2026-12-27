@@ -85,7 +85,7 @@ index 897ee1a..1bd7360 100644
      XP300,
  };
 diff --git a/backend/genesys/genesys.cpp b/backend/genesys/genesys.cpp
-index 26a12cf..b8bfbf3 100644
+index 26a12cf..45f3c3c 100644
 --- a/backend/genesys/genesys.cpp
 +++ b/backend/genesys/genesys.cpp
 @@ -40,6 +40,7 @@
@@ -119,7 +119,30 @@ index 26a12cf..b8bfbf3 100644
  
      dev->interface->write_registers(local_reg);
  
-@@ -3258,6 +3266,11 @@ static void genesys_send_shading_coefficient(Genesys_Device* dev, const Genesys_
+@@ -2396,10 +2404,20 @@ static void genesys_shading_calibration_impl(Genesys_Device* dev, const Genesys_
+     std::fill(out_average_data.begin(),
+               out_average_data.begin() + start_offset * channels, 0);
+ 
++    unsigned skip_lines = 0;
++    if (dev->model->model_id == ModelId::UMAX_ASTRA_4700 &&
++        dev->settings.scan_method == ScanMethod::FLATBED)
++    {
++        skip_lines = static_cast<unsigned>(dev->model->y_offset_calib_white *
++                                           dev->calib_session.params.yres / MM_PER_INCH);
++    }
++
+     compute_array_percentile_approx(out_average_data.data() +
+                                         start_offset * channels,
+-                                    calibration_data.data(),
+-                                    dev->calib_session.params.lines, pixels_per_line * channels,
++                                    calibration_data.data() +
++                                        static_cast<std::size_t>(skip_lines) * pixels_per_line * channels,
++                                    dev->calib_session.params.lines - skip_lines,
++                                    pixels_per_line * channels,
+                                     0.5f);
+ 
+     if (dbg_log_image_data()) {
+@@ -3258,6 +3276,11 @@ static void genesys_send_shading_coefficient(Genesys_Device* dev, const Genesys_
          return;
      }
  
@@ -131,7 +154,7 @@ index 26a12cf..b8bfbf3 100644
      std::uint32_t pixels_per_line;
    int o;
    unsigned int length;		/**> number of shading calibration data words */
-@@ -3932,6 +3945,8 @@ static void genesys_warmup_lamp(Genesys_Device* dev)
+@@ -3932,6 +3955,8 @@ static void genesys_warmup_lamp(Genesys_Device* dev)
      std::vector<std::uint8_t> first_line(total_size);
      std::vector<std::uint8_t> second_line(total_size);
  
@@ -140,7 +163,7 @@ index 26a12cf..b8bfbf3 100644
      do {
          first_line = second_line;
  
-@@ -3977,7 +3992,18 @@ static void genesys_warmup_lamp(Genesys_Device* dev)
+@@ -3977,7 +4002,18 @@ static void genesys_warmup_lamp(Genesys_Device* dev)
              second_average);
  
          float average_difference = std::fabs(first_average - second_average) / second_average;
@@ -160,7 +183,7 @@ index 26a12cf..b8bfbf3 100644
          {
              dbg.vlog(DBG_info, "difference: %f, exiting", average_difference);
              break;
-@@ -4110,8 +4136,10 @@ static void genesys_start_scan(Genesys_Device* dev, bool lamp_off)
+@@ -4110,8 +4146,10 @@ static void genesys_start_scan(Genesys_Device* dev, bool lamp_off)
          dev->cmd_set->move_back_home(dev, true);
      }
  
@@ -173,7 +196,16 @@ index 26a12cf..b8bfbf3 100644
      {
          scanner_move_to_ta(*dev);
      }
-@@ -5632,10 +5660,13 @@ sane_close_impl(SANE_Handle handle)
+@@ -5263,7 +5301,7 @@ static void probe_genesys_devices()
+    of Genesys_Calibration_Cache as is.
+ */
+ static const char* CALIBRATION_IDENT = "sane_genesys";
+-static const int CALIBRATION_VERSION = 32;
++static const int CALIBRATION_VERSION = 33;
+ 
+ bool read_calibration(std::istream& str, Genesys_Device::Calibration& calibration,
+                       const std::string& path)
+@@ -5632,10 +5670,13 @@ sane_close_impl(SANE_Handle handle)
      // LAMP OFF : same register across all the ASICs */
      dev->interface->write_register(0x03, 0x00);
  
@@ -190,7 +222,7 @@ index 26a12cf..b8bfbf3 100644
  
      // not freeing dev because it's in the dev list
      catch_all_exceptions(__func__, [&](){ dev->interface->get_usb_device().close(); });
-@@ -6164,6 +6195,12 @@ static void set_option_value(Genesys_Scanner* s, int option, void *val, SANE_Int
+@@ -6164,6 +6205,12 @@ static void set_option_value(Genesys_Scanner* s, int option, void *val, SANE_Int
          case OPT_CLEAR_CALIBRATION: {
              dev->calibration_cache.clear();
  
@@ -204,7 +236,7 @@ index 26a12cf..b8bfbf3 100644
              unlink(dev->calib_file.c_str());
              // signals that sensors will have to be read again
 diff --git a/backend/genesys/gl646.cpp b/backend/genesys/gl646.cpp
-index ac6c617..1bd2fca 100644
+index ac6c617..eb37711 100644
 --- a/backend/genesys/gl646.cpp
 +++ b/backend/genesys/gl646.cpp
 @@ -31,6 +31,9 @@
@@ -834,12 +866,17 @@ index ac6c617..1bd2fca 100644
      // FIXME: we select wrong calibration sensor
      const auto& calib_sensor = sanei_genesys_find_sensor(dev, dev->settings.xres, channels,
                                                           dev->settings.scan_method);
-@@ -1796,11 +2372,11 @@ void CommandSetGl646::init_regs_for_shading(Genesys_Device* dev, const Genesys_S
+@@ -1796,11 +2372,16 @@ void CommandSetGl646::init_regs_for_shading(Genesys_Device* dev, const Genesys_S
      auto pixels = dev->model->x_size_calib_mm * resolution / MM_PER_INCH;
  
      unsigned calib_lines =
 -            static_cast<unsigned>(dev->model->y_size_calib_mm * resolution / MM_PER_INCH);
 +            static_cast<unsigned>(dev->model->y_size_calib_mm * yres / MM_PER_INCH);
++    if (is_astra_4700(*dev) && dev->settings.scan_method == ScanMethod::FLATBED) {
++        // The lines before the usable part of the strip are read too, but not used, see
++        // genesys_shading_calibration_impl().
++        calib_lines += static_cast<unsigned>(dev->model->y_offset_calib_white * yres / MM_PER_INCH);
++    }
  
      ScanSession session;
      session.params.xres = resolution;
@@ -848,7 +885,7 @@ index ac6c617..1bd2fca 100644
      session.params.startx = 0;
      session.params.starty = 0;
      session.params.pixels = pixels;
-@@ -1835,7 +2411,7 @@ bool CommandSetGl646::needs_home_before_init_regs_for_scan(Genesys_Device* dev)
+@@ -1835,7 +2416,7 @@ bool CommandSetGl646::needs_home_before_init_regs_for_scan(Genesys_Device* dev)
  {
      return dev->is_head_pos_known(ScanHeadId::PRIMARY) &&
              dev->head_pos(ScanHeadId::PRIMARY) &&
@@ -857,7 +894,7 @@ index ac6c617..1bd2fca 100644
  }
  
  /**
-@@ -2179,6 +2755,11 @@ void CommandSetGl646::offset_calibration(Genesys_Device* dev, const Genesys_Sens
+@@ -2179,6 +2760,11 @@ void CommandSetGl646::offset_calibration(Genesys_Device* dev, const Genesys_Sens
    int topavg, bottomavg;
    int top, bottom, black_pixels;
  
@@ -869,7 +906,7 @@ index ac6c617..1bd2fca 100644
      if (dev->model->adc_id == AdcId::AD_XP200) {
          ad_fe_offset_calibration(dev, sensor);
          return;
-@@ -2322,6 +2903,11 @@ void CommandSetGl646::coarse_gain_calibration(Genesys_Device* dev, const Genesys
+@@ -2322,6 +2908,11 @@ void CommandSetGl646::coarse_gain_calibration(Genesys_Device* dev, const Genesys
      (void) sensor;
      (void) regs;
  
@@ -881,7 +918,7 @@ index ac6c617..1bd2fca 100644
    float average[3];
    char title[32];
  
-@@ -2477,7 +3063,11 @@ void CommandSetGl646::init_regs_for_warmup(Genesys_Device* dev, const Genesys_Se
+@@ -2477,7 +3068,11 @@ void CommandSetGl646::init_regs_for_warmup(Genesys_Device* dev, const Genesys_Se
      session.params.channels = 1;
      session.params.scan_method = dev->settings.scan_method;
      session.params.scan_mode = ScanColorMode::GRAY;
@@ -894,7 +931,7 @@ index ac6c617..1bd2fca 100644
      session.params.contrast_adjustment = 0;
      session.params.brightness_adjustment = 0;
      session.params.flags = ScanFlag::DISABLE_SHADING |
-@@ -2527,6 +3117,30 @@ void CommandSetGl646::init(Genesys_Device* dev) const
+@@ -2527,6 +3122,30 @@ void CommandSetGl646::init(Genesys_Device* dev) const
  
    const auto& sensor = sanei_genesys_find_sensor_any(dev);
  
@@ -925,7 +962,7 @@ index ac6c617..1bd2fca 100644
    /* if scanning session hasn't been initialized, set it up */
    if (!dev->already_initialized)
      {
-@@ -2740,6 +3354,11 @@ void CommandSetGl646::update_hardware_sensors(Genesys_Scanner* session) const
+@@ -2740,6 +3359,11 @@ void CommandSetGl646::update_hardware_sensors(Genesys_Scanner* session) const
    Genesys_Device *dev = session->dev;
      std::uint8_t value;
  
@@ -937,7 +974,7 @@ index ac6c617..1bd2fca 100644
      // do what is needed to get a new set of events, but try to not loose any of them.
      gl646_gpio_read(dev->interface->get_usb_device(), &value);
      DBG(DBG_io, "%s: GPIO=0x%02x\n", __func__, value);
-@@ -2929,7 +3548,9 @@ ScanSession CommandSetGl646::calculate_scan_session(const Genesys_Device* dev,
+@@ -2929,7 +3553,9 @@ ScanSession CommandSetGl646::calculate_scan_session(const Genesys_Device* dev,
      // compute distance to move
      float move = 0;
      if (!dev->model->is_sheetfed) {
@@ -1052,10 +1089,10 @@ index 228cbcc..bce88e3 100644
      gpo.id = GpioId::ST12;
      gpo.regs = {
 diff --git a/backend/genesys/tables_model.cpp b/backend/genesys/tables_model.cpp
-index 686cfb5..477c59b 100644
+index 686cfb5..fc09fb0 100644
 --- a/backend/genesys/tables_model.cpp
 +++ b/backend/genesys/tables_model.cpp
-@@ -124,6 +124,69 @@ void genesys_init_usb_device_tables()
+@@ -124,6 +124,71 @@ void genesys_init_usb_device_tables()
      s_usb_devices->emplace_back(0x0638, 0x0a10, model);
  
  
@@ -1091,7 +1128,9 @@ index 686cfb5..477c59b 100644
 +    model.y_offset_sensor_to_ta = 67.0;
 +    model.y_size_calib_ta_mm = 3.0;
 +
-+    model.y_offset_calib_white = 0.0;
++    // The white strip has a notch that reaches from the home side to about 1.4 mm after home, at
++    // 21-29 mm from the first pixel. The blue row of the sensor is 1 mm closer to home than red.
++    model.y_offset_calib_white = 3.3;
 +    model.y_size_calib_mm = 3.0;
 +    model.x_offset_calib_black = 0.0;
 +    // 10736 pixels at 1200 dpi, a multiple of 8 pixels at that resolution
