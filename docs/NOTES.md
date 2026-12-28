@@ -111,6 +111,10 @@ The glass starts 10.6 mm from the first usable sensor pixel and 10.8 mm after ho
 with `tools/calibration-sheet.pdf`. A white strip for calibration lies between home and the
 glass.
 
+The strip has a V-shaped notch on its home side. The tip is about 21.4 mm from the first usable
+sensor pixel and 1.4 mm after home, the notch gets wider towards home and away from the first
+pixel. Estimated from a photo of the opened scanner, about ±0.5 mm.
+
 ## Flatbed calibration
 
 - Shading RAM 0 holds, for each output pixel, pairs of (dark, 0x2000 * target /
@@ -119,6 +123,10 @@ glass.
   The driver corrects the target by position and colour (`astra_4700_flatbed_correction`),
   measured with an 18% grey card. White office paper is no substitute: it contains
   brighteners and is slightly blue.
+- **Place on the strip:** the driver skips the first 3.3 mm, then uses 3 mm. Without that, blue
+  hits the notch from 600 dpi on, because its row is 1 mm closer to home than red and the
+  carriage starts to read after 0.7 mm instead of 1.4 mm. Scans then have a blue line 10.6 mm
+  from the left edge.
 - **Stray light:** even black areas read 1.5% of the light on a mostly dark page and up to
   about 3% on a white one. The driver removes 1%. Removing 3% turned the darkest six of 24
   grey steps of an IT8 target into plain black.
